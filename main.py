@@ -103,10 +103,10 @@ def upload_to_sharepoint():
         logging.error('Error al subir el documento a SharePoint.', exc_info=True)
 
 
-
 if __name__ == "__main__":
     # Descargar el PDF desde la página
     get_summary()
+    
     
     # Subir el PDF a SharePoint
     upload_to_sharepoint()
