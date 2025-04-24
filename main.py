@@ -20,8 +20,8 @@ if not os.path.exists('docs'):
 
 def get_today():
     # Simulación para pruebas — cambia esta línea según la fecha que quieres probar
-    return date(2026, 2, 1)  # <--- CAMBIA ESTO PARA PROBAR O USA date.today()
-    # return date.today()
+    #return date(2025, 5, 25)  # <--- CAMBIA ESTO PARA PROBAR O USA date.today()
+    return date.today()
 
 def get_petro_link():
     """ Obtiene el link del PDF desde el scraping de la página. """
@@ -81,30 +81,6 @@ def create_next_folders_if_needed(sp):
             sp.create_folder_if_not_exists(str(new_year))  # Año
             sp.create_folder_if_not_exists(f"{new_year}/1")  # Enero
             logging.info(f"Carpeta del nuevo año {new_year}/1 creada.")
-
-'''
-def upload_to_sharepoint():
-
-    # Obtener la fecha de ayer
-    yesterday = date.today() - timedelta(days=1)
-    # Formatear el nombre del archivo
-    file_name = f"{yesterday.day:02d}-{yesterday.day+1:02d}_Resumen operaciones{yesterday.year}{yesterday.month:02d}.pdf"
-    path_to_file = 'docs/sumario.pdf'
-    folder_path = f"{yesterday.year}/{yesterday.month}"
-
-    logging.info(f"Preparando para subir el archivo: {file_name} a la carpeta: {folder_path}")
-
-    try:
-        sp = SharePoint(WELLPERF_USER, PASSWD)
-        sp.upload_file(path_to_file, file_name, folder_path)
-        logging.info(f"Documento '{file_name}' subido exitosamente a SharePoint en '{folder_path}'.")
-    except FileNotFoundError:
-        logging.error('Error: archivo no encontrado o credenciales no válidas.', exc_info=True)
-    except Exception:
-        logging.error('Error general subiendo el documento a SharePoint.', exc_info=True)
-
-'''
-
 
 def upload_to_sharepoint():
     today = get_today()
