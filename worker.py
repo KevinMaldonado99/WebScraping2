@@ -8,7 +8,7 @@ logging.basicConfig(
     format="%(asctime)s [%(levelname)s] %(message)s",
     handlers=[
         logging.StreamHandler(sys.stdout),  # Mostrar en consola (para Heroku logs)
-        logging.FileHandler("logs.txt")     # Guardar en un archivo llamado logs.txt
+        logging.FileHandler("logs.txt", mode="a", encoding="utf-8")  # Guardar en logs.txt
     ]
 )
 
@@ -22,3 +22,7 @@ if __name__ == "__main__":
         logging.info("Status: upload_to_sharepoint() ejecutado exitosamente")
     except Exception as e:
         logging.error(f"Status: Error durante la ejecución: {e}")
+    
+    # Forzar que se escriban todos los logs
+    for handler in logging.root.handlers:
+        handler.flush()
