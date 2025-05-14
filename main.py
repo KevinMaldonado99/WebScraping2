@@ -5,6 +5,7 @@ import bs4 as bs
 from datetime import date, timedelta
 from sharepoint import SharePoint
 from dotenv import load_dotenv
+import time
 
 # Configurar logging
 logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(levelname)s - %(message)s")
@@ -36,20 +37,30 @@ def get_petro_link():
     except Exception as e:
         logging.error(f"Error en el scraping: {e}")
         return None
+import time
 
 def get_summary():
     """Descarga el sumario de operaciones y lo guarda como PDF. """
     link = get_petro_link()
     if link:
-        try:
-            data = requests.get(link).content
-            with open('docs/sumario.pdf', 'wb') as file:
-                file.write(data)
-            logging.info("El PDF ha sido descargado correctamente.")
-        except Exception as e:
-            logging.error(f"Error al descargar el PDF: {e}")
+        for attempt in range(3):  # Hasta 3 intentos
+            try:
+                response = requests.get(link, timeout=20)  # 20 segundos máximo de espera
+                if response.status_code == 200:
+                    with open('docs/sumario.pdf', 'wb') as file:
+                        file.write(response.content)
+                    logging.info("El PDF ha sido descargado correctamente.")
+                    return
+                else:
+                    logging.warning(f"Intento {attempt+1}: Código de estado HTTP: {response.status_code}")
+            except requests.exceptions.RequestException as e:
+                logging.warning(f"Intento {attempt+1} de descarga fallido: {e}")
+                time.sleep(5)  # Esperar antes de intentar de nuevo
+
+        logging.error("No se pudo descargar el PDF después de 3 intentos.")
     else:
         logging.error("No se pudo obtener el link del PDF.")
+
 
 
 def create_next_folders_if_needed(sp):

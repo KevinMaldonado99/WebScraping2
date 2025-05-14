@@ -40,8 +40,8 @@ class SharePoint:
 
     def create_folder_if_not_exists(self, folder_name: str):
         """ Crea una carpeta en SharePoint si no existe, incluyendo padres intermedios """
-        retries = 2
-        delay = 1
+        retries = 5
+        delay = 5
         attempt = 0
 
         while attempt < retries:
@@ -80,21 +80,31 @@ class SharePoint:
                 else:
                     logging.error(f"No se pudo crear la carpeta '{folder_name}' después de {retries} intentos.")
 
+
     def upload_file(self, file_path, file_name, folder_name):
+        
         """ Sube un archivo a una carpeta de SharePoint """
 
         # Asegura que la carpeta existe (incluyendo las intermedias)
         self.create_folder_if_not_exists(folder_name)
         logging.info(f"Carpeta actual {folder_name} verificada/creada.")
 
-        try:
-            self._folder = self.connect_folder(folder_name)
-            with open(file_path, mode='rb') as file:
-                self._folder.upload_file(file.read(), file_name)
-            logging.info(f"Archivo '{file_name}' subido exitosamente a '{folder_name}'.")
-        except Exception as e:
-            logging.error("Error al subir el documento a SharePoint.")
-            raise e
+        retries = 3
+        delay = 5
+
+        for attempt in range(retries):
+            try:
+                self._folder = self.connect_folder(folder_name)
+                with open(file_path, mode='rb') as file:
+                    self._folder.upload_file(file.read(), file_name)
+                logging.info(f"Archivo '{file_name}' subido exitosamente a '{folder_name}'.")
+                return
+            except Exception as e:
+                logging.error(f"Intento {attempt+1}: Error al subir el documento a SharePoint: {e}")
+                if attempt < retries - 1:
+                    time.sleep(delay)
+                else:
+                    raise e
 
     def delete_file(self, file_name, folder_name):
         self._folder = self.connect_folder(folder_name)
