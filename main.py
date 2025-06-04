@@ -7,6 +7,7 @@ from sharepoint import SharePoint
 from dotenv import load_dotenv
 import time
 
+
 # Configurar logging
 logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(levelname)s - %(message)s")
 
@@ -24,7 +25,8 @@ def get_today():
     #return date(2025, 5, 25)  # <--- CAMBIA ESTO PARA PROBAR O USA date.today()
     return date.today()
 
-def get_petro_link():
+
+#def get_petro_link():
     """ Obtiene el link del PDF desde el scraping de la página. """
     link = "https://www.eppetroecuador.ec/?p=3721"
     try:
@@ -37,7 +39,25 @@ def get_petro_link():
     except Exception as e:
         logging.error(f"Error en el scraping: {e}")
         return None
-import time
+
+
+def get_petro_link():
+    link = "https://www.eppetroecuador.ec/?p=3721"
+    try:
+        data = requests.get(link).content
+        soup = bs.BeautifulSoup(data, "html.parser")
+        pdf_link = soup.find('a', string='Sumario de Operaciones').get('href')
+        
+        if pdf_link.startswith("http://"):
+            pdf_link = pdf_link.replace("http://", "https://")
+        
+        logging.info(f"Se encontró el link de descarga: {pdf_link}")
+        return pdf_link
+    except Exception as e:
+        logging.error(f"Error en el scraping: {e}")
+        return None
+
+
 
 def get_summary():
     """Descarga el sumario de operaciones y lo guarda como PDF. """
@@ -45,6 +65,7 @@ def get_summary():
     if link:
         for attempt in range(3):  # Hasta 3 intentos
             try:
+                logging.info(f"Link de descarga final: {link}")
                 response = requests.get(link, timeout=20)  # 20 segundos máximo de espera
                 if response.status_code == 200:
                     with open('docs/sumario.pdf', 'wb') as file:
