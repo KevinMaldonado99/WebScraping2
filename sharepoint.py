@@ -1,112 +1,118 @@
-from shareplum import Site, Office365
-from shareplum.site import Version
-from dotenv import load_dotenv
-from shareplum.errors import ShareplumRequestError
-import time
 import os
 import logging
+import msal
+import requests
+from dotenv import load_dotenv
 
 load_dotenv()
 
-SHAREPOINT_URL = os.getenv('URL')
-SHAREPOINT_SITE = os.getenv('SITE')
-SHAREPOINT_DOC = 'Shared Documents/Sumario_PetroEcuador'
+# --- Variables de entorno ---
+TENANT_ID = os.getenv("TENANT_ID")
+CLIENT_ID = os.getenv("CLIENT_ID")
+CLIENT_SECRET = os.getenv("CLIENT_SECRET")
+SITE_NAME = "coca"   # 👈 nombre del sitio en SharePoint
+SITE_HOST = "wellperf.sharepoint.com"
+DRIVE_DOC = "Documents"               # 👈 biblioteca real
+BASE_FOLDER = "Sumario_PetroEcuador"  # 👈 carpeta raíz donde guardarás todo
+GRAPH_BASE = "https://graph.microsoft.com/v1.0"
+
 
 class SharePoint:
+    def __init__(self):
+        self._access_token = None
+        self._site_id = None
+        self._drive_id = None
 
-    def __init__(self, usr: str, password: str):
-        self.user = usr
-        self.password = password
+    # -------------------------------
+    # Autenticación con MSAL
+    # -------------------------------
+    def _get_token(self):
+        if self._access_token:
+            return self._access_token
 
-    def auth(self):
-        self.authcookie = Office365(SHAREPOINT_URL, self.user, self.password).GetCookies()
-        self.site = Site(SHAREPOINT_SITE, version=Version.v365, authcookie=self.authcookie)
-        return self.site
+        app = msal.ConfidentialClientApplication(
+            CLIENT_ID,
+            authority=f"https://login.microsoftonline.com/{TENANT_ID}",
+            client_credential=CLIENT_SECRET,
+        )
+        result = app.acquire_token_for_client(scopes=["https://graph.microsoft.com/.default"])
+        if "access_token" not in result:
+            raise RuntimeError(f"Error obteniendo token: {result}")
+        self._access_token = result["access_token"]
+        return self._access_token
 
-    def connect_folder(self, folder_name):
-        self.auth_site = self.auth()
-        self.sharepoint_dir = '/'.join([SHAREPOINT_DOC, folder_name])
-        self.folder = self.auth_site.Folder(self.sharepoint_dir)
-        return self.folder
+    def _headers(self):
+        return {"Authorization": f"Bearer {self._get_token()}"}
 
-    def folder_exists(self, folder_name: str) -> bool:
-        try:
-            self.connect_folder(folder_name)
-            return True
-        except ShareplumRequestError as e:
-            if "File Not Found" in str(e):
-                return False
-            raise e  # Lanza otros errores que no sean "no encontrado"
+    # -------------------------------
+    # Resolver Site y Drive una sola vez
+    # -------------------------------
+    def _resolve_site_and_drive(self):
+        if self._site_id and self._drive_id:
+            return
+        # Obtener siteId
+        url = f"{GRAPH_BASE}/sites/{SITE_HOST}:/sites/{SITE_NAME}"
+        r = requests.get(url, headers=self._headers())
+        if r.status_code != 200:
+            raise RuntimeError(f"No se pudo obtener el siteId: {r.status_code} {r.text}")
+        self._site_id = r.json()["id"]
 
-    def create_folder_if_not_exists(self, folder_name: str):
-        """ Crea una carpeta en SharePoint si no existe, incluyendo padres intermedios """
-        retries = 5
-        delay = 5
-        attempt = 0
+        # Obtener driveId
+        url = f"{GRAPH_BASE}/sites/{self._site_id}/drives"
+        r = requests.get(url, headers=self._headers())
+        if r.status_code != 200:
+            raise RuntimeError(f"No se pudo obtener el driveId: {r.status_code} {r.text}")
+        for d in r.json()["value"]:
+            if d["name"] == DRIVE_DOC:
+                self._drive_id = d["id"]
+                break
+        if not self._drive_id:
+            raise RuntimeError(f"No se encontró la librería {DRIVE_DOC}")
 
-        while attempt < retries:
-            try:
-                if not self.folder_exists(folder_name):
-                    self.auth_site = self.auth()
+    # -------------------------------
+    # Verificar si existe carpeta
+    # -------------------------------
+    def folder_exists(self, folder_path: str) -> bool:
+        self._resolve_site_and_drive()
+        full_path = f"{BASE_FOLDER}/{folder_path}" if folder_path else BASE_FOLDER
+        url = f"{GRAPH_BASE}/drives/{self._drive_id}/root:/{full_path}"
+        r = requests.get(url, headers=self._headers())
+        return r.status_code == 200
 
-                    # Asegurar padres
-                    parts = folder_name.split('/')
-                    for i in range(1, len(parts)):
-                        parent = '/'.join(parts[:i])
-                        if not self.folder_exists(parent):
-                            parent_of_parent = os.path.dirname('/'.join([SHAREPOINT_DOC, parent]))
-                            base = os.path.basename(parent)
-                            parent_folder = self.auth_site.Folder(parent_of_parent)
-                            parent_folder.create_subfolder(base)
-                            logging.info(f"Carpeta intermedia '{parent}' creada.")
+    # -------------------------------
+    # Crear carpeta
+    # -------------------------------
 
-                    # Finalmente crear la carpeta final
-                    parent_path = os.path.dirname('/'.join([SHAREPOINT_DOC, folder_name]))
-                    folder_to_create = os.path.basename(folder_name)
-                    parent_folder = self.auth_site.Folder(parent_path)
-                    parent_folder.create_subfolder(folder_to_create)
+    def create_folder_if_not_exists(self, folder_path: str):
+        self._resolve_site_and_drive()
+        full_path = f"{BASE_FOLDER}/{folder_path}" if folder_path else BASE_FOLDER
 
-                    logging.info(f"Carpeta '{folder_name}' creada exitosamente.")
-                    return
-                else:
-                    logging.info(f"Carpeta '{folder_name}' ya existe.")
-                    return
-            except Exception as e:
-                attempt += 1
-                logging.error(f"Error creando la carpeta '{folder_name}', intento {attempt} de {retries}. Error: {e}")
-                if attempt < retries:
-                    logging.info(f"Esperando {delay} segundos antes de intentar nuevamente...")
-                    time.sleep(delay)
-                else:
-                    logging.error(f"No se pudo crear la carpeta '{folder_name}' después de {retries} intentos.")
+        if self.folder_exists(folder_path):   # 👈 aquí usa folder_path, no full_path
+            logging.info(f"📂 Carpeta '{full_path}' ya existe.")
+            return
 
+    # -------------------------------
+    # Subir archivo
+    # -------------------------------
+    def upload_file(self, file_path: str, file_name: str, folder_name: str):
+        self._resolve_site_and_drive()
+        full_path = f"{BASE_FOLDER}/{folder_name}" if folder_name else BASE_FOLDER
+        self.create_folder_if_not_exists(full_path)
 
-    def upload_file(self, file_path, file_name, folder_name):
-        
-        """ Sube un archivo a una carpeta de SharePoint """
+        url = f"{GRAPH_BASE}/drives/{self._drive_id}/root:/{full_path}/{file_name}:/content"
+        with open(file_path, "rb") as f:
+            r = requests.put(url, headers=self._headers(), data=f)
+        if r.status_code not in (200, 201):
+            raise RuntimeError(f"Error subiendo archivo: {r.status_code} {r.text}")
+        logging.info(f"✅ Archivo '{file_name}' subido a '{full_path}'.")
 
-        # Asegura que la carpeta existe (incluyendo las intermedias)
-        self.create_folder_if_not_exists(folder_name)
-        logging.info(f"Carpeta actual {folder_name} verificada/creada.")
-
-        retries = 3
-        delay = 5
-        
-
-        for attempt in range(retries):
-            try:
-                self._folder = self.connect_folder(folder_name)
-                with open(file_path, mode='rb') as file:
-                    self._folder.upload_file(file.read(), file_name)
-                logging.info(f"Archivo '{file_name}' subido exitosamente a '{folder_name}'.")
-                return
-            except Exception as e:
-                logging.error(f"Intento {attempt+1}: Error al subir el documento a SharePoint: {e}")
-                if attempt < retries - 1:
-                    time.sleep(delay)
-                else:
-                    raise e
-
-    def delete_file(self, file_name, folder_name):
-        self._folder = self.connect_folder(folder_name)
-        self._folder.delete_file(file_name)
+    # -------------------------------
+    # Eliminar archivo
+    # -------------------------------
+    def delete_file(self, file_name: str, folder_name: str):
+        self._resolve_site_and_drive()
+        url = f"{GRAPH_BASE}/drives/{self._drive_id}/root:/{folder_name}/{file_name}"
+        r = requests.delete(url, headers=self._headers())
+        if r.status_code not in (200, 204):
+            raise RuntimeError(f"Error borrando archivo: {r.status_code} {r.text}")
+        logging.info(f"🗑 Archivo '{file_name}' eliminado de '{folder_name}'.")
