@@ -15,6 +15,7 @@ The entire workflow is implemented in Python and hosted on Heroku, which runs it
 - Selenium  
 - Requests  
 - Logging
+- Token Azure
 
 ## 🗂️ Project Structure
 project/
